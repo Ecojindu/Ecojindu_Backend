@@ -351,7 +351,7 @@ async def _send(charter: CharterRequest, subject: str, heading: str, body: str, 
         )
         await send_email(charter.contact_email, subject, html)
     if charter.contact_phone:
-        await send_sms(charter.contact_phone, f"Ecojindu Charter {charter.reference}: {body}")
+        await send_sms(charter.contact_phone, f"e-Shuttle Charter {charter.reference}: {body}")
 
 
 async def _notify_requested(db: AsyncSession, charter: CharterRequest) -> None:  # noqa: ARG001
@@ -365,13 +365,16 @@ async def _notify_requested(db: AsyncSession, charter: CharterRequest) -> None: 
 
 
 async def _notify_quoted(db: AsyncSession, charter: CharterRequest) -> None:  # noqa: ARG001
+    from app.core.security import sign_charter_token
+
+    token = sign_charter_token(charter.reference)
     await _send(
         charter,
         f"Your charter quote · {naira(charter.quoted_amount_kobo)} · {charter.reference}",
         "Your charter quote is ready",
         f"We can run this charter for {naira(charter.quoted_amount_kobo)}. "
         "Use the link below to pay and confirm your vehicle.",
-        action_url=f"{_web_base()}/charter/{charter.reference}",
+        action_url=f"{_web_base()}/charter/{charter.reference}?token={token}",
         action_label="View and pay",
     )
 

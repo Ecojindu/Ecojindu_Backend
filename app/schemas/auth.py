@@ -13,6 +13,7 @@ class RegisterRequest(PhoneMixin):
     phone: str
     email: EmailStr | None = None
     password: str = Field(min_length=8, max_length=128)
+    referral_code: str | None = Field(default=None, max_length=32)
 
 
 class LoginRequest(BaseModel):

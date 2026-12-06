@@ -43,6 +43,18 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("SELECT 1"))
         from app.models import Base
         await conn.run_sync(Base.metadata.create_all)
+        # Safe additive schema guards for existing production tables before manual Alembic runs
+        await conn.execute(
+            text(
+                "ALTER TABLE bookings "
+                "ADD COLUMN IF NOT EXISTS original_amount_kobo INTEGER, "
+                "ADD COLUMN IF NOT EXISTS discount_kobo INTEGER NOT NULL DEFAULT 0, "
+                "ADD COLUMN IF NOT EXISTS coupon_id UUID REFERENCES coupons(id) ON DELETE SET NULL"
+            )
+        )
+        await conn.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_bookings_coupon_id ON bookings (coupon_id)")
+        )
     log_event(
         logger,
         logging.INFO,
@@ -69,7 +81,7 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
-    contact={"name": "Ecojindu Shuttle", "email": settings.COMPANY_EMAIL},
+    contact={"name": "e-Shuttle", "email": settings.COMPANY_EMAIL},
     license_info={"name": "Proprietary"},
 )
 
@@ -77,7 +89,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
     # Custom domains under ecojindu.ng (apex is listed explicitly in CORS_ORIGINS).
-    allow_origin_regex=r"https://([a-z0-9-]+\.)*ecojindu\.ng",
+    allow_origin_regex=r"https://([a-z0-9-]+\.)*(ecojindu|eshuttle)\.ng",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

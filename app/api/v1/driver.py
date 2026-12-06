@@ -117,6 +117,9 @@ async def update_trip_status(
 
     trip.status = target
 
+    if target == TripStatus.ARRIVED:
+        await booking_service.complete_bookings_for_trip(db, trip.id)
+
     if payload.notify_passengers:
         route = await db.get(Route, trip.route_id)
         note = {

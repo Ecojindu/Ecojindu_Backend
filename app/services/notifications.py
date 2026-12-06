@@ -149,7 +149,7 @@ async def send_booking_confirmation(
         images = _qr_attachment(booking, ticket) if ticket else []
         qr_url = _qr_image_url(booking, ticket) if ticket else None
 
-        subject = f"Your Ecojindu ticket · {booking.booking_ref} · {view.time_label} {view.date_label}"
+        subject = f"Your e-Shuttle ticket · {booking.booking_ref} · {view.time_label} {view.date_label}"
         html = render_template(
             "booking_confirmed.html",
             subject=subject,
@@ -183,7 +183,7 @@ async def send_booking_confirmation(
     # ── SMS ──
     if booking.passenger_phone and (user is None or user.notify_sms):
         body = (
-            f"Ecojindu Shuttle CONFIRMED\n"
+            f"e-Shuttle CONFIRMED\n"
             f"Ref: {booking.booking_ref}\n"
             f"{view.origin} -> {view.destination}\n"
             f"{view.date_label} {view.time_label}\n"
@@ -212,7 +212,7 @@ async def send_booking_confirmation(
         qr_url = _qr_image_url(booking, ticket) if ticket else None
         wa_seats_str = ", ".join(booking.seat_numbers) if booking.seat_numbers else str(booking.seats)
         wa_body = (
-            f"🎉 *Payment Confirmed! Your Ecojindu Shuttle Booking is Confirmed.*\n\n"
+            f"🎉 *Payment Confirmed! Your e-Shuttle Booking is Confirmed.*\n\n"
             f"📋 *Booking Ref:* `{booking.booking_ref}`\n"
             f"👤 *Passenger:* {booking.passenger_name}\n"
             f"📍 *Route:* {view.origin} ➔ {view.destination}\n"
@@ -275,12 +275,12 @@ async def send_trip_reminder(
     }
     sms_leads = {
         "24h": "Reminder: you travel tomorrow",
-        "3h": "Your Ecojindu shuttle departs in 3 hours",
-        "2h": "Your Ecojindu shuttle departs in 2 hours",
-        "1h": "Your Ecojindu shuttle departs in 1 hour",
+        "3h": "Your e-Shuttle departs in 3 hours",
+        "2h": "Your e-Shuttle departs in 2 hours",
+        "1h": "Your e-Shuttle departs in 1 hour",
     }
     headline = headlines.get(window, f"Departing in {window}")
-    sms_lead = sms_leads.get(window, f"Your Ecojindu shuttle departs in {window}")
+    sms_lead = sms_leads.get(window, f"Your e-Shuttle departs in {window}")
 
     if booking.passenger_email and (user is None or user.notify_email):
         images = _qr_attachment(booking, ticket) if ticket else []
@@ -384,7 +384,7 @@ async def send_schedule_change(
 
     if booking.passenger_phone:
         body = (
-            f"Ecojindu Shuttle: {change_message}\n"
+            f"e-Shuttle: {change_message}\n"
             f"Ref {booking.booking_ref} | {view.origin} -> {view.destination} {view.date_label} {view.time_label}\n"
             f"Help: {settings.COMPANY_PHONE}"
         )
@@ -442,7 +442,7 @@ async def send_subscription_activated(
 
     if user.phone:
         body = (
-            f"Ecojindu Shuttle: {plan.name} is active.\n"
+            f"e-Shuttle: {plan.name} is active.\n"
             f"{subscription.credits_total} ride credits, valid until "
             f"{fmt_date(subscription.expires_at) if subscription.expires_at else 'further notice'}.\n"
             f"Book with zero payment at {settings.WEB_BASE_URL}/dashboard"
@@ -465,7 +465,7 @@ async def send_subscription_expiring(
     db: AsyncSession, subscription: Subscription, user: User, days_left: int
 ) -> None:
     message = (
-        f"Your Ecojindu subscription expires in {days_left} day{'s' if days_left != 1 else ''} "
+        f"Your e-Shuttle subscription expires in {days_left} day{'s' if days_left != 1 else ''} "
         f"with {subscription.credits_remaining} ride credit(s) remaining."
     )
     if user.email:
@@ -491,7 +491,7 @@ async def send_subscription_expiring(
             error=result.error,
         )
     if user.phone:
-        result = await send_sms(user.phone, f"Ecojindu Shuttle: {message}")
+        result = await send_sms(user.phone, f"e-Shuttle: {message}")
         await _record(
             db,
             channel=NotificationChannel.SMS,
@@ -512,7 +512,7 @@ async def send_registration_welcome(db: AsyncSession, user: User) -> None:
     if not user.email or not user.notify_email:
         return
 
-    subject = "Welcome to Ecojindu Shuttle — your account is ready"
+    subject = "Welcome to e-Shuttle — your account is ready"
     html = render_template(
         "registration_welcome.html",
         subject=subject,
@@ -521,7 +521,7 @@ async def send_registration_welcome(db: AsyncSession, user: User) -> None:
     )
     text = (
         f"Hi {user.full_name.split()[0] if user.full_name else 'there'},\n\n"
-        "Your Ecojindu Shuttle account is approved and ready.\n"
+        "Your e-Shuttle account is approved and ready.\n"
         f"Sign in: {settings.WEB_BASE_URL}/auth/login\n"
         f"Book a seat: {settings.WEB_BASE_URL}/search\n\n"
         f"Questions? Call {settings.COMPANY_PHONE} or WhatsApp us."
@@ -545,7 +545,7 @@ async def send_registration_welcome(db: AsyncSession, user: User) -> None:
 
 
 async def send_otp_sms(db: AsyncSession, phone: str, code: str, purpose: str) -> None:
-    body = f"{code} is your Ecojindu Shuttle verification code. It expires in 10 minutes. Never share it."
+    body = f"{code} is your e-Shuttle verification code. It expires in 10 minutes. Never share it."
     result = await send_sms(phone, body)
     await _record(
         db,
@@ -563,7 +563,7 @@ async def send_password_reset_email(db: AsyncSession, user: User, token: str) ->
     if not user.email:
         return
     url = f"{settings.WEB_BASE_URL}/auth/reset?token={token}"
-    subject = "Reset your Ecojindu Shuttle password"
+    subject = "Reset your e-Shuttle password"
     html = render_template(
         "simple_notice.html",
         subject=subject,
@@ -587,4 +587,52 @@ async def send_password_reset_email(db: AsyncSession, user: User, token: str) ->
         subject=subject,
         provider=result.provider,
         error=result.error,
+    )
+
+
+async def send_referral_reward_notification(
+    db: AsyncSession, referrer: User, coupon
+) -> None:
+    """Email the referring user when a friend's completed ride unlocks a reward coupon."""
+    if not referrer.email:
+        return
+    pct_display = f"{float(coupon.discount_percentage):g}%"
+    url = f"{settings.WEB_BASE_URL.rstrip('/')}/dashboard/referrals"
+    subject = f"You unlocked a {pct_display} e-Shuttle discount coupon!"
+    first_name = referrer.full_name.split()[0] if referrer.full_name else "there"
+    expiry_note = (
+        f" Use it before {coupon.expires_at.strftime('%d %b %Y')}."
+        if coupon.expires_at
+        else ""
+    )
+    html = render_template(
+        "simple_notice.html",
+        subject=subject,
+        heading=f"You earned a {pct_display} ride discount!",
+        body=(
+            f"Hi {first_name}, your referred friend just completed their first e-Shuttle ride. "
+            f"Your reward coupon code is {coupon.code} for {pct_display} off an eligible booking.{expiry_note}"
+        ),
+        action_url=url,
+        action_label="View My Referral Coupons",
+        footnote="Apply this coupon during checkout on your next eligible e-Shuttle ride.",
+    )
+    text = (
+        f"Hi {first_name},\n\n"
+        f"Your friend completed their first e-Shuttle ride and unlocked your {pct_display} discount coupon: {coupon.code}.\n"
+        f"View your coupons: {url}\n"
+    )
+    result = await send_email(referrer.email, subject, html, text)
+    await _record(
+        db,
+        channel=NotificationChannel.EMAIL,
+        ntype=NotificationType.REFERRAL_REWARD,
+        recipient=referrer.email,
+        status=NotificationStatus.SENT if result.success else NotificationStatus.FAILED,
+        user_id=referrer.id,
+        subject=subject,
+        provider=result.provider,
+        provider_message_id=result.message_id,
+        error=result.error,
+        payload={"coupon_code": coupon.code, "discount_percentage": str(coupon.discount_percentage)},
     )

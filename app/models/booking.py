@@ -51,6 +51,11 @@ class Booking(Base, TimestampMixin):
     seats_male: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     seats_female: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     seat_numbers: Mapped[list[str]] = mapped_column(ARRAY(String(8)), default=list, nullable=False)
+    original_amount_kobo: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    discount_kobo: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    coupon_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("coupons.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     amount_kobo: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     source: Mapped[str] = mapped_column(String(24), default=BookingSource.WEB, nullable=False, index=True)
     status: Mapped[str] = mapped_column(

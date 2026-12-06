@@ -142,6 +142,39 @@ class NotificationType(StrEnum):
     WELCOME = "welcome"
     SUBSCRIPTION_ACTIVATED = "subscription_activated"
     SUBSCRIPTION_EXPIRING = "subscription_expiring"
+    REFERRAL_REWARD = "referral_reward"
+
+
+class ReferralStatus(StrEnum):
+    PENDING = "pending"
+    QUALIFIED = "qualified"
+    REWARDED = "rewarded"
+    REJECTED = "rejected"
+    REVOKED = "revoked"
+
+
+class CouponStatus(StrEnum):
+    AVAILABLE = "available"
+    RESERVED = "reserved"
+    REDEEMED = "redeemed"
+    EXPIRED = "expired"
+    REVOKED = "revoked"
+
+
+class CouponSourceType(StrEnum):
+    REFERRAL = "referral"
+    PROMO = "promo"
+
+
+class DiscountType(StrEnum):
+    PERCENTAGE = "percentage"
+
+
+class CouponRedemptionStatus(StrEnum):
+    RESERVED = "reserved"
+    REDEEMED = "redeemed"
+    RELEASED = "released"
+    RESTORED = "restored"
 
 
 class NotificationStatus(StrEnum):

@@ -119,6 +119,49 @@ async def lookup_charter(payload: CharterLookup, db: DbSession) -> CharterReques
     )
 
 
+@router.get(
+    "/public/{reference}",
+    response_model=CharterRequestResponse,
+    summary="Fetch a quoted charter for direct email payment link",
+)
+async def get_public_charter(
+    reference: str,
+    db: DbSession,
+    token: str = Query(..., min_length=16),
+) -> CharterRequestResponse:
+    from app.core.errors import ForbiddenError
+    from app.core.security import verify_charter_token
+
+    normalised = reference.strip().upper()
+    if not verify_charter_token(normalised, token):
+        raise ForbiddenError("Invalid or expired charter link. Look up your charter with your phone number instead.")
+
+    stmt = select(CharterRequest).where(CharterRequest.reference == normalised)
+    charter = (await db.execute(stmt)).unique().scalar_one_or_none()
+    if charter is None:
+        raise NotFoundError("Charter request not found.")
+
+    payment = None
+    if charter.status == CharterStatus.QUOTED and charter.quoted_amount_kobo:
+        record = await payment_service.initialize_charter_payment(db, charter)
+        await db.commit()
+        payment = PaymentInit(
+            reference=record.paystack_reference,
+            authorization_url=record.authorization_url or "",
+            access_code=record.access_code or "",
+            public_key=settings.PAYSTACK_PUBLIC_KEY,
+            amount_kobo=record.amount_kobo,
+            email=record.customer_email or "",
+        )
+
+    return CharterRequestResponse(
+        charter=_out(charter),
+        payment=payment,
+        indicative_amount_kobo=None,
+        message=_status_message(charter),
+    )
+
+
 def _status_message(charter: CharterRequest) -> str:
     return {
         CharterStatus.REQUESTED: "We're preparing your quote. You'll hear from us within one working day.",

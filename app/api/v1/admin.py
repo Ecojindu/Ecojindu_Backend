@@ -30,6 +30,7 @@ from app.schemas.booking import (
     RefundBookingRequest,
     RescheduleBookingRequest,
 )
+from app.schemas.referral import ReferralProgramSettingsUpdate, RevokeActionRequest
 from app.schemas.catalog import (
     DriverIn,
     DriverOut,
@@ -758,6 +759,9 @@ async def update_trip(
         trip.arrival_estimate = new_arrival
 
     await db.flush()
+
+    if trip.status == TripStatus.ARRIVED:
+        await booking_service.complete_bookings_for_trip(db, trip.id)
 
     if notify:
         route = await db.get(Route, trip.route_id)
@@ -1572,3 +1576,207 @@ async def export_bookings_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# ══════════════════════════════════════════════════════════════
+#  Referral Program & Coupons
+# ══════════════════════════════════════════════════════════════
+
+
+@router.post(
+    "/bookings/{booking_id}/complete",
+    response_model=BookingOut,
+    summary="Mark a booking completed and evaluate referral reward eligibility",
+)
+async def admin_complete_booking(
+    booking_id: uuid.UUID,
+    db: DbSession,
+    admin: AdminUser,
+    request: Request,
+) -> BookingOut:
+    booking = await db.get(Booking, booking_id)
+    if booking is None:
+        raise NotFoundError("Booking not found.")
+    await booking_service.complete_booking_and_reward(db, booking)
+    await audit_service.record(
+        db,
+        actor=admin,
+        action="booking.complete",
+        entity_type="booking",
+        entity_id=booking.id,
+        entity_label=booking.booking_ref,
+        request=request,
+        summary=f"Marked {booking.booking_ref} as completed.",
+    )
+    await db.commit()
+    await db.refresh(booking)
+    out = BookingOut.model_validate(booking)
+    trip = await db.get(Trip, booking.trip_id)
+    out.trip = to_trip_out(trip, await db.get(Route, trip.route_id)) if trip else None
+    return out
+
+
+@router.get("/referrals/settings", summary="Get referral program configuration")
+async def get_referral_settings(db: DbSession, admin: AdminUser):
+    from app.schemas.referral import ReferralProgramSettingsOut
+    from app.services import referrals as referral_service
+
+    cfg = await referral_service.get_or_create_program_settings(db)
+    await db.commit()
+    return ReferralProgramSettingsOut.model_validate(cfg)
+
+
+@router.put("/referrals/settings", summary="Update referral program configuration (Super Admin)")
+async def update_referral_settings(
+    payload: ReferralProgramSettingsUpdate,
+    db: DbSession,
+    admin: SuperAdminUser,
+    request: Request,
+):
+    from app.schemas.referral import ReferralProgramSettingsOut
+    from app.services import referrals as referral_service
+
+    cfg = await referral_service.update_program_settings(
+        db,
+        admin_user=admin,
+        is_active=payload.is_active,
+        reward_percentage=payload.reward_percentage,
+        max_discount_kobo=payload.max_discount_kobo,
+        clear_max_discount=payload.clear_max_discount,
+        min_booking_amount_kobo=payload.min_booking_amount_kobo,
+        coupon_validity_days=payload.coupon_validity_days,
+        max_referrals_per_user=payload.max_referrals_per_user,
+        clear_max_referrals=payload.clear_max_referrals,
+        eligible_service_types=payload.eligible_service_types,
+    )
+    await audit_service.record(
+        db,
+        actor=admin,
+        action="referral_settings.update",
+        entity_type="referral_program_settings",
+        entity_id=cfg.id,
+        entity_label="Referral Settings",
+        request=request,
+        summary=(
+            f"Updated referral settings: active={cfg.is_active}, "
+            f"reward={cfg.reward_percentage}%, validity={cfg.coupon_validity_days}d"
+        ),
+    )
+    await db.commit()
+    await db.refresh(cfg)
+    return ReferralProgramSettingsOut.model_validate(cfg)
+
+
+@router.get("/referrals", summary="Monitor all referral attributions and rewards")
+async def list_admin_referrals(
+    db: DbSession,
+    admin: AdminUser,
+    status_filter: str | None = Query(None, alias="status"),
+    suspicious_only: bool = Query(False),
+    limit: int = Query(100, ge=1, le=500),
+):
+    from app.models.referral import Referral
+    from app.schemas.referral import AdminReferralRowOut
+
+    stmt = select(Referral)
+    if status_filter:
+        stmt = stmt.where(Referral.status == status_filter)
+    if suspicious_only:
+        stmt = stmt.where(Referral.suspicious_flag.is_(True))
+    stmt = stmt.order_by(desc(Referral.attributed_at)).limit(limit)
+    rows = list((await db.execute(stmt)).unique().scalars().all())
+    return [
+        AdminReferralRowOut(
+            id=r.id,
+            referrer_user_id=r.referrer_user_id,
+            referrer_name=r.referrer.full_name if r.referrer else "",
+            referrer_phone=r.referrer.phone if r.referrer else "",
+            referred_user_id=r.referred_user_id,
+            referred_name=r.referred_user.full_name if r.referred_user else "",
+            referred_phone=r.referred_user.phone if r.referred_user else "",
+            code_used=r.code_used,
+            status=r.status,
+            qualifying_booking_id=r.qualifying_booking_id,
+            qualifying_booking_ref=(r.qualifying_booking.booking_ref if r.qualifying_booking else None),
+            reward_coupon_code=(r.reward.coupon.code if (r.reward and r.reward.coupon) else None),
+            reward_percentage=(r.reward.percentage_snapshot if r.reward else None),
+            rejection_reason=r.rejection_reason,
+            suspicious_flag=r.suspicious_flag,
+            suspicious_reason=r.suspicious_reason,
+            attributed_at=r.attributed_at,
+            qualified_at=r.qualified_at,
+            rewarded_at=r.rewarded_at,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/referrals/{referral_id}/revoke", summary="Revoke a referral and any unused coupon")
+async def admin_revoke_referral(
+    referral_id: uuid.UUID,
+    payload: RevokeActionRequest,
+    db: DbSession,
+    admin: AdminUser,
+    request: Request,
+) -> Message:
+    from app.services import referrals as referral_service
+
+    ref = await referral_service.revoke_referral(db, referral_id, payload.reason)
+    await audit_service.record(
+        db,
+        actor=admin,
+        action="referral.revoke",
+        entity_type="referral",
+        entity_id=ref.id,
+        entity_label=ref.code_used,
+        request=request,
+        summary=f"Revoked referral {ref.id}: {payload.reason}",
+    )
+    await db.commit()
+    return Message(message="Referral revoked.")
+
+
+@router.get("/coupons", summary="List issued passenger coupons")
+async def list_admin_coupons(
+    db: DbSession,
+    admin: AdminUser,
+    status_filter: str | None = Query(None, alias="status"),
+    limit: int = Query(100, ge=1, le=500),
+):
+    from app.models.referral import Coupon
+    from app.schemas.referral import CouponOut
+    from app.services import coupons as coupon_service
+
+    await coupon_service.expire_stale_coupons(db)
+    stmt = select(Coupon)
+    if status_filter:
+        stmt = stmt.where(Coupon.status == status_filter)
+    stmt = stmt.order_by(desc(Coupon.created_at)).limit(limit)
+    rows = list((await db.execute(stmt)).unique().scalars().all())
+    await db.commit()
+    return [CouponOut.model_validate(c) for c in rows]
+
+
+@router.post("/coupons/{coupon_id}/revoke", summary="Revoke a passenger coupon")
+async def admin_revoke_coupon(
+    coupon_id: uuid.UUID,
+    payload: RevokeActionRequest,
+    db: DbSession,
+    admin: AdminUser,
+    request: Request,
+) -> Message:
+    from app.services import coupons as coupon_service
+
+    coupon = await coupon_service.revoke_coupon(db, coupon_id, payload.reason)
+    await audit_service.record(
+        db,
+        actor=admin,
+        action="coupon.revoke",
+        entity_type="coupon",
+        entity_id=coupon.id,
+        entity_label=coupon.code,
+        request=request,
+        summary=f"Revoked coupon {coupon.code}: {payload.reason}",
+    )
+    await db.commit()
+    return Message(message=f"Coupon {coupon.code} revoked.")

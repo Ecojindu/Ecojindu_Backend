@@ -194,6 +194,12 @@ async def apply_successful_payment(db: AsyncSession, payment: Payment, *, raw: d
         booking = await db.get(Booking, payment.booking_id)
         if booking:
             await confirm_booking(db, booking)
+            if booking.coupon_id:
+                from app.services import coupons as coupon_service
+
+                await coupon_service.redeem_coupon_for_booking(
+                    db, booking, payment_id=payment.id
+                )
 
     if payment.subscription_id:
         subscription = await db.get(Subscription, payment.subscription_id)

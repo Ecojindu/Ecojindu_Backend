@@ -82,7 +82,16 @@ async def register(payload: RegisterRequest, db: DbSession) -> AuthResponse:
         if by_email and by_email.password_hash and (not existing or by_email.id != existing.id):
             raise ConflictError("An account already uses that email address.")
 
+    had_prior_bookings = False
     if existing:
+        if existing.password_hash is not None:
+            raise ConflictError("An account already uses that phone number. Try signing in instead.")
+        from app.models.booking import Booking
+
+        prior_booking_id = (
+            await db.execute(select(Booking.id).where(Booking.user_id == existing.id).limit(1))
+        ).scalar_one_or_none()
+        had_prior_bookings = prior_booking_id is not None
         # A guest booker claiming their account — keep their booking history.
         existing.full_name = payload.full_name
         existing.email = payload.email or existing.email
@@ -100,6 +109,18 @@ async def register(payload: RegisterRequest, db: DbSession) -> AuthResponse:
 
     await db.flush()
     user.last_login_at = now_utc()
+
+    from app.services import referrals as referral_service
+
+    await referral_service.get_or_create_referral_code(db, user)
+    if payload.referral_code:
+        await referral_service.attribute_referral(
+            db,
+            new_user=user,
+            referral_code_str=payload.referral_code,
+            had_prior_bookings=had_prior_bookings,
+        )
+
     await notifications.send_registration_welcome(db, user)
     await db.commit()
     await db.refresh(user)

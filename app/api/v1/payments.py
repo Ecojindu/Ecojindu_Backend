@@ -38,6 +38,14 @@ async def verify_payment(reference: str, db: DbSession) -> dict:
         if booking:
             booking_out = BookingOut.model_validate(booking)
 
+    charter_ref = None
+    if payment.charter_request_id:
+        from app.models.charter import CharterRequest
+
+        charter = await db.get(CharterRequest, payment.charter_request_id)
+        if charter:
+            charter_ref = charter.reference
+
     return {
         "reference": payment.paystack_reference,
         "status": payment.status,
@@ -45,8 +53,13 @@ async def verify_payment(reference: str, db: DbSession) -> dict:
         "paid": payment.status == PaymentStatus.SUCCESS,
         "booking_ref": booking_out.booking_ref if booking_out else None,
         "subscription_id": str(payment.subscription_id) if payment.subscription_id else None,
+        "charter_reference": charter_ref,
         "message": (
-            "Payment confirmed. Your ticket has been emailed and texted to you."
+            (
+                "Payment confirmed. Your charter reservation is now confirmed."
+                if charter_ref
+                else "Payment confirmed. Your ticket has been emailed and texted to you."
+            )
             if payment.status == PaymentStatus.SUCCESS
             else "This payment has not been completed."
         ),
@@ -112,7 +125,7 @@ async def mock_pay_page(reference: str, db: DbSession) -> HTMLResponse:
  p.note{{color:#8A918D;font-size:12.5px;line-height:1.6;margin-top:18px}}
 </style></head><body><div class="card">
  <div class="tag">Sandbox · mock Paystack</div>
- <h1>Ecojindu Shuttle</h1>
+ <h1>e-Shuttle</h1>
  <div class="amt">{amount}</div>
  <div class="ref">{reference}</div>
  <div id="slot">

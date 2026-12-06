@@ -139,6 +139,19 @@ def constant_time_equals(a: str, b: str) -> bool:
     return hmac.compare_digest(a or "", b or "")
 
 
+def sign_charter_token(reference: str) -> str:
+    """Return a URL-safe HMAC token scoping public payment access to one charter ref."""
+    canonical = f"charter:{reference.strip().upper()}".encode("utf-8")
+    digest = hmac.new(settings.TICKET_HMAC_SECRET.encode("utf-8"), canonical, hashlib.sha256).digest()
+    return _b64u(digest)
+
+
+def verify_charter_token(reference: str, token: str) -> bool:
+    if not reference or not token:
+        return False
+    return hmac.compare_digest(sign_charter_token(reference), token.strip())
+
+
 def verify_paystack_signature(raw_body: bytes, header_signature: str) -> bool:
     """Paystack signs webhooks with HMAC-SHA512.
     Supports both dedicated PAYSTACK_WEBHOOK_SECRET (whsec_...) and PAYSTACK_SECRET_KEY (sk_live_...).

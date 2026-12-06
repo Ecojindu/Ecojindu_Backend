@@ -34,11 +34,39 @@ from app.services.trips import get_trip_or_404, to_trip_out
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
 
 
-async def _hydrate(db, booking: Booking) -> BookingOut:
+async def _hydrate(db, booking: Booking, *, include_payment: bool = False) -> BookingOut:
     out = BookingOut.model_validate(booking)
     trip = await get_trip_or_404(db, booking.trip_id)
     route = await db.get(Route, trip.route_id)
     out.trip = to_trip_out(trip, route)
+    if include_payment and booking.status == "pending_payment" and booking.amount_kobo > 0:
+        from app.models.enums import PaymentStatus
+        from app.models.payment import Payment
+
+        payment = (
+            await db.execute(
+                select(Payment)
+                .where(
+                    Payment.booking_id == booking.id,
+                    Payment.status == PaymentStatus.PENDING,
+                )
+                .order_by(desc(Payment.created_at))
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if payment is None:
+            payment = await payment_service.initialize_booking_payment(
+                db, booking, booking.passenger_email
+            )
+            await db.commit()
+        out.payment = PaymentInit(
+            reference=payment.paystack_reference,
+            authorization_url=payment.authorization_url or "",
+            access_code=payment.access_code or "",
+            public_key=settings.PAYSTACK_PUBLIC_KEY,
+            amount_kobo=payment.amount_kobo,
+            email=payment.customer_email or "",
+        )
     return out
 
 
@@ -79,7 +107,20 @@ async def create_booking(
         user_id=linked_user.id if linked_user else None,
         pickup_stop_id=payload.pickup_stop_id,
         notes=payload.notes,
+        coupon_code=payload.coupon_code,
+        coupon_user=user,
     )
+
+    if booking.amount_kobo == 0:
+        await booking_service.confirm_booking(db, booking)
+        await db.commit()
+        await db.refresh(booking)
+        return BookingCreateResponse(
+            booking=await _hydrate(db, booking),
+            payment=None,
+            hold_expires_at=None,
+            message="100% coupon applied. Your booking is confirmed — your QR boarding pass is ready.",
+        )
 
     payment = await payment_service.initialize_booking_payment(db, booking, payload.passenger_email)
 
@@ -181,7 +222,7 @@ async def my_bookings(
 )
 async def lookup(payload: BookingLookup, db: DbSession) -> BookingOut:
     booking = await booking_service.lookup_booking(db, payload.booking_ref, payload.phone)
-    return await _hydrate(db, booking)
+    return await _hydrate(db, booking, include_payment=True)
 
 
 @router.get("/{booking_ref}", response_model=BookingOut, summary="Booking by reference")
@@ -193,7 +234,7 @@ async def get_booking(booking_ref: str, db: DbSession, user: OptionalUser) -> Bo
         raise ForbiddenError(
             "Use the lookup endpoint with your phone number to view this booking."
         )
-    return await _hydrate(db, booking)
+    return await _hydrate(db, booking, include_payment=True)
 
 
 @router.post("/{booking_ref}/cancel", response_model=BookingOut, summary="Cancel a booking")

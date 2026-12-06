@@ -42,6 +42,7 @@ class BookingCreate(PhoneMixin, SexCountsMixin):
     pickup_stop_id: uuid.UUID | None = None
     source: str = "web"
     notes: str | None = Field(default=None, max_length=500)
+    coupon_code: str | None = Field(default=None, max_length=32)
 
 
 class AdminBookingCreate(BookingCreate):
@@ -80,6 +81,15 @@ class TicketOut(ORMModel):
     checked_in_at: datetime | None
 
 
+class PaymentInit(BaseModel):
+    reference: str
+    authorization_url: str
+    access_code: str
+    public_key: str
+    amount_kobo: int
+    email: str
+
+
 class BookingOut(ORMModel):
     id: uuid.UUID
     booking_ref: str
@@ -93,7 +103,10 @@ class BookingOut(ORMModel):
     seats_male: int = 0
     seats_female: int = 0
     seat_numbers: list[str]
+    original_amount_kobo: int | None = None
+    discount_kobo: int = 0
     amount_kobo: int
+    coupon_id: uuid.UUID | None = None
     source: str
     status: str
     payment_method: str | None = None
@@ -105,15 +118,7 @@ class BookingOut(ORMModel):
     created_at: datetime
     trip: TripOut | None = None
     ticket: TicketOut | None = None
-
-
-class PaymentInit(BaseModel):
-    reference: str
-    authorization_url: str
-    access_code: str
-    public_key: str
-    amount_kobo: int
-    email: str
+    payment: PaymentInit | None = None
 
 
 class BookingCreateResponse(BaseModel):

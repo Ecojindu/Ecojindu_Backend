@@ -87,6 +87,8 @@ async def create_booking(
     seats_female: int = 0,
     payment_method: str | None = None,
     payment_reference: str | None = None,
+    coupon_code: str | None = None,
+    coupon_user: User | None = None,
 ) -> Booking:
     """Reserve seats and open a payment hold. Does not take payment."""
     await release_expired_holds(db)
@@ -124,6 +126,8 @@ async def create_booking(
         seats_male=seats_male,
         seats_female=seats_female,
         seat_numbers=seat_numbers,
+        original_amount_kobo=amount,
+        discount_kobo=0,
         amount_kobo=amount,
         source=source,
         status=BookingStatus.PENDING_PAYMENT,
@@ -138,6 +142,18 @@ async def create_booking(
     # The seats are consumed immediately — that is what makes the hold real.
     trip.seats_booked += seats
     await db.flush()
+
+    if coupon_code:
+        from app.services import coupons as coupon_service
+
+        await coupon_service.reserve_coupon_for_booking(
+            db,
+            code=coupon_code,
+            user=coupon_user,
+            trip=trip,
+            booking=booking,
+            original_amount_kobo=amount,
+        )
 
     log_event(
         logger,
@@ -177,6 +193,11 @@ async def confirm_booking(
     booking.confirmed_at = now_utc()
     booking.hold_expires_at = None
     await db.flush()
+
+    if booking.coupon_id:
+        from app.services import coupons as coupon_service
+
+        await coupon_service.redeem_coupon_for_booking(db, booking)
 
     trip = await db.get(Trip, booking.trip_id)
     route = await db.get(Route, trip.route_id)
@@ -221,10 +242,18 @@ async def cancel_booking(
                 "departure. Please call us on " + settings.COMPANY_PHONE + "."
             )
 
+    was_confirmed = booking.status == BookingStatus.CONFIRMED
     trip.seats_booked = max(trip.seats_booked - booking.seats, 0)
     booking.status = BookingStatus.CANCELLED
     booking.cancelled_at = now_utc()
     booking.cancellation_reason = reason or ("Cancelled by operations" if by_admin else "Cancelled by passenger")
+
+    if booking.coupon_id:
+        from app.services import coupons as coupon_service
+
+        await coupon_service.release_coupon_for_booking(
+            db, booking, restored_from_paid_cancel=was_confirmed
+        )
 
     # Subscription bookings return the credit to the passenger's balance.
     if refund_credit and booking.subscription_id:
@@ -297,6 +326,7 @@ async def refund_booking(
     if booking.status in {BookingStatus.CHECKED_IN, BookingStatus.COMPLETED}:
         raise ConflictError("Cannot refund a booking that has already been boarded or completed.")
 
+    was_confirmed = booking.status == BookingStatus.CONFIRMED
     # Free seats if currently holding seats
     if booking.status in {BookingStatus.CONFIRMED, BookingStatus.PENDING_PAYMENT}:
         trip = await lock_trip(db, booking.trip_id)
@@ -306,6 +336,13 @@ async def refund_booking(
     booking.status = BookingStatus.REFUNDED
     booking.cancelled_at = now_utc()
     booking.cancellation_reason = f"Refunded via {refund_method} ({refund_amt / 100:.2f} NGN): {reason}"
+
+    if booking.coupon_id:
+        from app.services import coupons as coupon_service
+
+        await coupon_service.release_coupon_for_booking(
+            db, booking, restored_from_paid_cancel=was_confirmed
+        )
 
     # If subscription booking, return credit
     if booking.subscription_id:
@@ -335,6 +372,46 @@ async def mark_no_show(
     await db.flush()
     log_event(logger, logging.INFO, "booking marked no-show", ref=booking.booking_ref)
     return booking
+
+
+async def complete_booking_and_reward(db: AsyncSession, booking: Booking) -> Booking:
+    """Mark a travelled booking completed and trigger idempotent referral reward evaluation."""
+    if booking.status == BookingStatus.COMPLETED:
+        from app.services import referrals as referral_service
+
+        await referral_service.process_referral_reward_for_booking(db, booking)
+        return booking
+
+    if booking.status not in {BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN}:
+        raise ConflictError(
+            f"Cannot complete booking with status '{booking.status}'."
+        )
+
+    booking.status = BookingStatus.COMPLETED
+    await db.flush()
+
+    from app.services import referrals as referral_service
+
+    await referral_service.process_referral_reward_for_booking(db, booking)
+    log_event(logger, logging.INFO, "booking completed", ref=booking.booking_ref)
+    return booking
+
+
+async def complete_bookings_for_trip(db: AsyncSession, trip_id: uuid.UUID) -> int:
+    """Complete all confirmed/checked-in bookings on an arrived trip and issue rewards."""
+    rows = list(
+        (
+            await db.execute(
+                select(Booking).where(
+                    Booking.trip_id == trip_id,
+                    Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN]),
+                )
+            )
+        ).unique().scalars().all()
+    )
+    for booking in rows:
+        await complete_booking_and_reward(db, booking)
+    return len(rows)
 
 
 # ── Subscription (credit) bookings ───────────────────────────

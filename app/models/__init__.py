@@ -10,12 +10,17 @@ from app.models.enums import (
     CharterStatus,
     BookingSource,
     BookingStatus,
+    CouponRedemptionStatus,
+    CouponSourceType,
+    CouponStatus,
+    DiscountType,
     DriverStatus,
     NotificationChannel,
     NotificationStatus,
     NotificationType,
     PassengerSex,
     PaymentStatus,
+    ReferralStatus,
     ServiceType,
     SubscriptionStatus,
     TripStatus,
@@ -25,6 +30,14 @@ from app.models.enums import (
 from app.models.fleet import Vehicle
 from app.models.notification import Notification, NotificationTemplate, WhatsAppSession
 from app.models.payment import Payment, WebhookEvent
+from app.models.referral import (
+    Coupon,
+    CouponRedemption,
+    Referral,
+    ReferralCode,
+    ReferralProgramSettings,
+    ReferralReward,
+)
 from app.models.route import Route, RouteStop
 from app.models.subscription import Subscription, SubscriptionPlan
 from app.models.trip import Trip, TripTemplate
@@ -41,6 +54,12 @@ __all__ = [
     "BookingStatus",
     "CharterRequest",
     "CharterStatus",
+    "Coupon",
+    "CouponRedemption",
+    "CouponRedemptionStatus",
+    "CouponSourceType",
+    "CouponStatus",
+    "DiscountType",
     "Driver",
     "DriverStatus",
     "Notification",
@@ -53,6 +72,11 @@ __all__ = [
     "PasswordResetToken",
     "Payment",
     "PaymentStatus",
+    "Referral",
+    "ReferralCode",
+    "ReferralProgramSettings",
+    "ReferralReward",
+    "ReferralStatus",
     "Route",
     "RouteStop",
     "ServiceType",

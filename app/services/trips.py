@@ -126,6 +126,12 @@ async def release_expired_holds(db: AsyncSession) -> int:
         booking.status = BookingStatus.CANCELLED
         booking.cancelled_at = now
         booking.cancellation_reason = "Payment not completed within the hold window"
+        if booking.coupon_id:
+            from app.services import coupons as coupon_service
+
+            await coupon_service.release_coupon_for_booking(
+                db, booking, restored_from_paid_cancel=False
+            )
         released += booking.seats
 
     await db.flush()
@@ -281,8 +287,10 @@ async def complete_finished_trips(db: AsyncSession) -> int:
                 )
             ).unique().scalars().all()
         )
+        from app.services import bookings as booking_service
+
         for booking in bookings:
-            booking.status = BookingStatus.COMPLETED
+            await booking_service.complete_booking_and_reward(db, booking)
             updated += 1
     await db.flush()
     return updated

@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_USE_TLS: bool = True
     EMAIL_FROM: str = "jinduinc@gmail.com"
-    EMAIL_FROM_NAME: str = "Ecojindu Shuttle"
+    EMAIL_FROM_NAME: str = "e-Shuttle"
 
     # ── SMS ───────────────────────────────────────────────────
     SMS_ENABLED: bool = True
@@ -117,7 +117,8 @@ class Settings(BaseSettings):
         "https://ecojindu-web-d7apfb4v6q-uc.a.run.app,"
         "https://ecojindu-admin-480235407496.us-central1.run.app,"
         "https://ecojindu-admin-d7apfb4v6q-uc.a.run.app,"
-        "https://ecojindu.ng,https://www.ecojindu.ng,https://admin.ecojindu.ng"
+        "https://ecojindu.ng,https://www.ecojindu.ng,https://admin.ecojindu.ng,"
+        "https://eshuttle.ng,https://www.eshuttle.ng,https://operations.eshuttle.ng"
     )
 
     # ── Rate limiting ─────────────────────────────────────────
@@ -125,11 +126,11 @@ class Settings(BaseSettings):
     AUTH_RATE_LIMIT_PER_MINUTE: int = 10
 
     # ── Branding ──────────────────────────────────────────────
-    COMPANY_NAME: str = "Ecojindu Shuttle"
+    COMPANY_NAME: str = "e-Shuttle"
     COMPANY_EMAIL: str = "jinduinc@gmail.com"
     COMPANY_PHONE: str = "+2348154471570"
     COMPANY_WHATSAPP: str = "+2348154471570"
-    COMPANY_SOCIAL: str = "@ecojindu.ng"
+    COMPANY_SOCIAL: str = "@eshuttle.ng"
     WEB_BASE_URL: str = "http://localhost:3000"
 
     @field_validator("DATABASE_URL")
